@@ -12,6 +12,7 @@ import {
 import { assertRunIdAllowed } from './run-controller.ts';
 import { isAbsoluteServer, parseHeaders, resolveServerUrl } from './run-http.ts';
 import { type RunResource, resolveRunResource } from './run-resource.ts';
+import type { BuiltinFlueTarget, FlueTarget } from './types.ts';
 
 export interface ExecutionLifecycleOptions {
 	resource: string;
@@ -30,7 +31,7 @@ export interface ExecutionLifecycleOptions {
 interface PreparedExecution {
 	readonly resource: RunResource;
 	readonly instanceId: string | undefined;
-	readonly target: 'node' | 'cloudflare' | undefined;
+	readonly target: string | undefined;
 	readonly root: string | undefined;
 	readonly configPath: string | undefined;
 	readonly envFile: string | undefined;
@@ -132,7 +133,7 @@ export function createExecutionLifecycle(options: ExecutionLifecycleOptions): Ex
 			return {
 				resource,
 				instanceId: resource.kind === 'agent' ? (options.instanceId ?? ulid()) : undefined,
-				target: application?.cfg.target,
+				target: application ? targetName(application.cfg.target) : undefined,
 				root: application?.cfg.root,
 				configPath: application?.configPath,
 				envFile: application?.envFile,
@@ -181,7 +182,7 @@ export function createExecutionLifecycle(options: ExecutionLifecycleOptions): Ex
 		runtime = await startLocalHttpRuntime({
 			root: application.cfg.root,
 			sourceRoot: application.cfg.sourceRoot,
-			output: application.cfg.target === 'cloudflare' ? application.cfg.output : undefined,
+			output: application.cfg.target === 'node' ? undefined : application.cfg.output,
 			target: application.cfg.target,
 			configFile: application.configPath,
 			envFile: application.envFile,
@@ -190,6 +191,10 @@ export function createExecutionLifecycle(options: ExecutionLifecycleOptions): Ex
 			onOutput: ({ line, stream }) => options.onRuntimeOutput?.(line, stream),
 		});
 	}
+}
+
+function targetName(target: BuiltinFlueTarget | FlueTarget): string {
+	return typeof target === 'string' ? target : target.name;
 }
 
 async function resolveLocalApplication(options: ExecutionLifecycleOptions): Promise<LocalApplication> {

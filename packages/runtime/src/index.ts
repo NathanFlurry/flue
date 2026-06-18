@@ -60,7 +60,7 @@ export { connectMcpServer } from './mcp.ts';
 export type { FlueObservationSubscriber } from './observation.ts';
 export { ResultUnavailableError } from './result.ts';
 export { type FlueEventSubscriber, observe } from './runtime/events.ts';
-export type { AgentManifestEntry } from './runtime/flue-app.ts';
+export type { AgentManifestEntry, FlueForwardRouter } from './runtime/flue-app.ts';
 export { dispatch, invoke } from './runtime/flue-app.ts';
 export { getRun, listAgents, listRuns } from './runtime/inspect.ts';
 export type { WorkflowInvocationReceipt, WorkflowInvokeRequest } from './runtime/invoke.ts';
