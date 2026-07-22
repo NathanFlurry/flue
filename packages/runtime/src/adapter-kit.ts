@@ -6,6 +6,8 @@
  */
 
 export { Bash, InMemoryFs } from 'just-bash';
+export { fauxAssistantMessage } from '@earendil-works/pi-ai';
+export { registerFauxProvider } from '@earendil-works/pi-ai/compat';
 
 export type {
 	AgentAttemptMarker,
