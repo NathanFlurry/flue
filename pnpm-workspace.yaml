@@ -1,4 +1,5 @@
 packages: [packages/*, examples/*, apps/*, demo]
+linkWorkspacePackages: true
 allowBuilds:
   '@google/genai': false
   '@mongodb-js/zstd': false
