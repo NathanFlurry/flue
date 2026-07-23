@@ -88,9 +88,7 @@ ecosystem/deploy/gitlab-ci -- Build Agents for GitLab CI/CD
 ecosystem/deploy/node -- Deploy Agents on Node.js
 ecosystem/deploy/railway -- Deploy Agents on Railway
 ecosystem/deploy/render -- Deploy Agents on Render
-ecosystem/deploy/rivet -- Deploy to Rivet
 ecosystem/deploy/sst -- Deploy Agents on SST
-ecosystem/deploy/vercel -- Deploy to Vercel with Rivet
 ecosystem/sandboxes/boxd -- boxd
 ecosystem/sandboxes/cloudflare -- Cloudflare Sandbox
 ecosystem/sandboxes/cloudflare-shell -- Cloudflare Shell
@@ -102,7 +100,6 @@ ecosystem/sandboxes/mirage -- Mirage
 ecosystem/sandboxes/modal -- Modal
 ecosystem/sandboxes/vercel -- Vercel Sandbox
 ecosystem/tooling/braintrust -- Braintrust
-ecosystem/tooling/jetty -- Jetty
 ecosystem/tooling/opentelemetry -- OpenTelemetry
 ecosystem/tooling/sentry -- Sentry
 ecosystem/tooling/vitest-evals -- Vitest Evals
@@ -140,8 +137,6 @@ guide/targets/cloudflare -- Cloudflare
   Understand the Cloudflare-specific runtime behavior and APIs for Flue applications.
 guide/targets/node -- Node.js
   Understand the Node.js-specific runtime behavior and APIs for Flue applications.
-guide/targets/rivet -- Rivet
-  Understand the Rivet target for Flue applications.
 guide/tools -- Tools
   Give agents application capabilities through custom tools and MCP servers.
 guide/workflows -- Workflows

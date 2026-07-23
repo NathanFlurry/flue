@@ -7,8 +7,6 @@
  * build/dev tooling moved from `@flue/sdk` into `@flue/cli` so the runtime
  * package would stop carrying tooling types.
  */
-import type { FlueForwardRouter } from '@flue/runtime';
-
 export type BuiltinFlueTarget = 'node' | 'cloudflare';
 
 export interface AgentInfo {
@@ -121,7 +119,6 @@ export interface BuildPlugin {
 export interface FlueTarget {
 	name: string;
 	build: BuildPlugin;
-	routing: FlueForwardRouter;
 }
 
 export function defineTarget(target: FlueTarget): FlueTarget {

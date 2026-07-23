@@ -351,7 +351,6 @@ function isFlueTarget(value: unknown): value is FlueTarget {
 	if (typeof value !== 'object' || value === null) return false;
 	const candidate = value as Partial<FlueTarget>;
 	const build = candidate.build as Partial<FlueTarget['build']> | undefined;
-	const routing = candidate.routing as Partial<FlueTarget['routing']> | undefined;
 	return (
 		typeof candidate.name === 'string' &&
 		candidate.name.length > 0 &&
@@ -359,10 +358,7 @@ function isFlueTarget(value: unknown): value is FlueTarget {
 		build !== null &&
 		typeof build.name === 'string' &&
 		typeof build.generateEntryPoint === 'function' &&
-		(build.bundle === 'vite' || build.bundle === 'vite-cloudflare') &&
-		typeof routing === 'object' &&
-		routing !== null &&
-		typeof routing.forward === 'function'
+		(build.bundle === 'vite' || build.bundle === 'vite-cloudflare')
 	);
 }
 
