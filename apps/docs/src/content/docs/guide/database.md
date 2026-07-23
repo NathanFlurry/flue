@@ -69,12 +69,12 @@ Cloudflare Durable Objects also provide the ownership boundary for agent executi
 
 A Flue database stores runtime state, not your whole application.
 
-| Stored by Flue                                                   | Not stored by Flue                                             |
-| ---------------------------------------------------------------- | -------------------------------------------------------------- |
-| Canonical agent-instance conversation streams                    | Sandbox files and installed dependencies                       |
-| Immutable attachments referenced by conversation records         | External API side effects                                      |
-| Accepted direct prompts and `dispatch(...)` submissions          | Application-owned business data unless your own tools store it |
-| Workflow-run records, event streams, and run indexing            | Provider credentials or secrets                                |
+| Stored by Flue                                           | Not stored by Flue                                             |
+| -------------------------------------------------------- | -------------------------------------------------------------- |
+| Canonical agent-instance conversation streams            | Sandbox files and installed dependencies                       |
+| Immutable attachments referenced by conversation records | External API side effects                                      |
+| Accepted direct prompts and `dispatch(...)` submissions  | Application-owned business data unless your own tools store it |
+| Workflow-run records, event streams, and run indexing    | Provider credentials or secrets                                |
 
 The canonical stream is the sole transcript and is replayed from its beginning to reconstruct conversation state. Replay acceleration and persisted-log compaction are deferred. Attachment bytes remain external immutable payloads referenced by stream records. Sessions append to the instance stream for the instance lifetime; Flue exposes no per-session deletion. Store interfaces include low-level whole-instance stream and attachment deletion primitives, but this does not promise public retention or deletion orchestration.
 
@@ -86,8 +86,12 @@ A persisted conversation does not make a sandbox durable. A durable workspace do
 | ----------------------------- | ---------------------------------------------------------------------------------- |
 | Local development             | `sqlite()` with a file path, or no `db.ts` when restart persistence is unnecessary |
 | Single-host Node deployment   | File-backed `sqlite()`                                                             |
-| Multi-replica Node deployment | `@flue/postgres`, with one live owner routed per agent instance                         |
+| Multi-replica Node deployment | `@flue/postgres`, with one live owner routed per agent instance                    |
 | Cloudflare deployment         | Built-in Durable Object SQLite                                                     |
+| Rivet deployment              | Built-in Rivet Actor SQLite                                                        |
 | Another database backend      | Custom `PersistenceAdapter`                                                        |
 
 A custom adapter can implement another database or hosting strategy through `@flue/runtime/adapter`. Use this when the built-in SQLite and Postgres adapters do not fit your deployment.
+
+The [Rivet target](/docs/guide/targets/rivet/) owns its database directly
+rather than loading `db.ts`. See [Rivet as a database](/docs/ecosystem/databases/rivet/).
