@@ -8,13 +8,13 @@
 		"test": "vitest run --config vitest.workerd.config.ts"
 	},
 	"dependencies": {
-		"@flue/runtime": "workspace:*",
+		"@flue/runtime": "workspace:@rivet-dev/labs-flue-runtime@*",
 		"@flue/teams": "workspace:*",
 		"valibot": "^1.0.0"
 	},
 	"devDependencies": {
 		"@cloudflare/vitest-pool-workers": "0.16.15",
-		"@flue/cli": "workspace:*",
+		"@flue/cli": "workspace:@rivet-dev/labs-flue-cli@*",
 		"agents": "^0.14.2",
 		"typescript": "^6.0.3",
 		"vitest": "^4.1.6"

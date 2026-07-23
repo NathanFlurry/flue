@@ -11,7 +11,7 @@
 	"dependencies": {
 		"@earendil-works/pi-ai": "^0.80.2",
 		"@flue/react": "workspace:*",
-		"@flue/runtime": "workspace:*",
+		"@flue/runtime": "workspace:@rivet-dev/labs-flue-runtime@*",
 		"@flue/sdk": "workspace:*",
 		"@hono/node-server": "^2.0.3",
 		"hono": "4.12.22",
@@ -20,7 +20,7 @@
 		"valibot": "^1.0.0"
 	},
 	"devDependencies": {
-		"@flue/cli": "workspace:*",
+		"@flue/cli": "workspace:@rivet-dev/labs-flue-cli@*",
 		"@types/node": "^22.10.10",
 		"@types/react": "^19.1.8",
 		"@types/react-dom": "^19.1.6",

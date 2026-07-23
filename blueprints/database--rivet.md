@@ -26,8 +26,8 @@ Until Flue's generic target APIs ship upstream, install the Rivet-maintained
 fork packages under the standard `@flue/*` names:
 
 ```sh
-npm add "@flue/runtime@npm:@rivet-dev/flue-runtime" @rivet-dev/flue rivetkit
-npm add --save-dev "@flue/cli@npm:@rivet-dev/flue-cli"
+npm add "@flue/runtime@npm:@rivet-dev/labs-flue-runtime" @rivet-dev/flue rivetkit
+npm add --save-dev "@flue/cli@npm:@rivet-dev/labs-flue-cli"
 ```
 
 Use the project's package manager rather than copying these npm commands

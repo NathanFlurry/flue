@@ -10,13 +10,13 @@
 		"test:workerd": "vitest run --config vitest.workerd.config.ts"
 	},
 	"dependencies": {
-		"@flue/runtime": "workspace:*",
+		"@flue/runtime": "workspace:@rivet-dev/labs-flue-runtime@*",
 		"@flue/stripe": "workspace:*",
 		"stripe": "*"
 	},
 	"devDependencies": {
 		"@cloudflare/vitest-pool-workers": "0.16.15",
-		"@flue/cli": "workspace:*",
+		"@flue/cli": "workspace:@rivet-dev/labs-flue-cli@*",
 		"@types/node": "^22.10.10",
 		"agents": "^0.14.2",
 		"typescript": "^6.0.3",

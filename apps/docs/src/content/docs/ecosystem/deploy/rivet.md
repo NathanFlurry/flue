@@ -17,8 +17,8 @@ Install the forked Flue packages under their standard import names, then add
 the Rivet integration:
 
 ```sh
-npm add "@flue/runtime@npm:@rivet-dev/flue-runtime" @rivet-dev/flue rivetkit
-npm add --save-dev "@flue/cli@npm:@rivet-dev/flue-cli"
+npm add "@flue/runtime@npm:@rivet-dev/labs-flue-runtime" @rivet-dev/flue rivetkit
+npm add --save-dev "@flue/cli@npm:@rivet-dev/labs-flue-cli"
 ```
 
 ```ts title="actors.ts"
