@@ -3,7 +3,7 @@ import { D as createDispatchAgentSubmissionInput, G as ConversationStreamReadRes
 import { a as ListRunsResponse, c as RunRecord, f as decodeRunCursor, i as ListRunsOpts, l as RunStatus, n as DEFAULT_LIST_LIMIT, o as MAX_LIST_LIMIT, p as encodeRunCursor, r as EndRunInput, s as RunPointer, t as CreateRunInput, u as RunStore } from "./run-store-DM9Ik0nz.mjs";
 import { a as MAX_READ_LIMIT, c as formatOffset, i as EventStreamStore, l as parseOffset, n as EventStreamMeta, r as EventStreamReadResult, t as DEFAULT_READ_LIMIT } from "./event-stream-store-BPAMdqnQ.mjs";
 import { a as AttachmentIntegrityError, f as PersistedSchemaVersionError, i as AttachmentConflictError, s as ConversationStreamStoreError } from "./errors-DMGWYuc2.mjs";
-import { n as SqlConversationDialectTx, r as defineSqlConversationStreamStore, t as SqlConversationDialect } from "./sql-conversation-stream-store-BaJRUiBv.mjs";
+import { i as defineSqlConversationStreamStore, n as SqlConversationDialect, r as SqlConversationDialectTx, t as createSessionStorageKey } from "./session-identity-45m8QZwC.mjs";
 //#region src/persisted-images.d.ts
 interface PersistedImageChunk {
   imageId: string;
@@ -150,9 +150,6 @@ declare function parseAcceptedAt(value: string, label: string): number;
  * (`DEFAULT_READ_LIMIT`/`MAX_READ_LIMIT`).
  */
 declare function clampLimit(limit: number | undefined, defaultLimit: number, maxLimit: number): number;
-//#endregion
-//#region src/session-identity.d.ts
-declare function createSessionStorageKey(instanceId: string, harness: string, session: string): string;
 //#endregion
 //#region src/schema-version.d.ts
 /**

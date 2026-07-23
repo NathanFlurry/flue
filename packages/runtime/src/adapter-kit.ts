@@ -25,6 +25,12 @@ export type {
 } from './agent-execution-store.ts';
 export type { FlueContextConfig, FlueContextInternal } from './client.ts';
 export { createFlueContext } from './client.ts';
+export type { FlueTraceCarrier } from './execution-interceptor.ts';
+export {
+	AttachmentConflictError,
+	AttachmentIntegrityError,
+	SubmissionAbortedError,
+} from './errors.ts';
 export type { ConversationAppendOptions, ConversationRecordScope } from './conversation-writer.ts';
 export { ConversationRecordWriter } from './conversation-writer.ts';
 export { resolveModel } from './internal.ts';
@@ -42,6 +48,7 @@ export {
 	agentSubmissionDispatchId,
 	createAgentSubmissionSessionHandler,
 	createDirectAgentSubmissionInput,
+	createDispatchAgentSubmissionInput,
 	materializeAgentSubmissionSession,
 	processSubmission,
 	reconcileInterruptedSubmission,
@@ -111,6 +118,11 @@ export {
 	handleWorkflowRequest,
 	invokeWorkflowAttached,
 } from './runtime/handle-agent.ts';
+export {
+	handleAgentAttachmentRead,
+	handleAgentConversationHead,
+	handleAgentConversationRead,
+} from './runtime/handle-conversation-routes.ts';
 export { handleStreamHead, handleStreamRead } from './runtime/handle-stream-routes.ts';
 export { generateWorkflowRunId } from './runtime/ids.ts';
 export { hasRegisteredProvider } from './runtime/providers.ts';
@@ -138,4 +150,6 @@ export type {
 } from './runtime/sql-conversation-stream-store.ts';
 export { defineSqlConversationStreamStore } from './runtime/sql-conversation-stream-store.ts';
 export { bashFactoryToSessionEnv } from './sandbox.ts';
+export { createSessionStorageKey } from './session-identity.ts';
 export { createSqlRunStore } from './sql-run-store.ts';
+export type { AgentDefinition, DeliveredMessage } from './types.ts';
