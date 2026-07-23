@@ -1,8 +1,9 @@
+import { type ChildProcess, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import * as path from 'node:path';
 import { build, cloudflareViteConfigPath, createCloudflareViteConfig } from './build.ts';
 import { createNodeLocalRuntime } from './node-local-runtime.ts';
-import type { BuildOptions } from './types.ts';
+import type { BuildOptions, BuiltinFlueTarget, FlueTarget } from './types.ts';
 
 export interface LocalHttpRuntimeOutput {
 	stream: 'stdout' | 'stderr';
@@ -12,7 +13,7 @@ export interface LocalHttpRuntimeOutput {
 export interface StartLocalHttpRuntimeOptions {
 	root: string;
 	sourceRoot: string;
-	target: 'node' | 'cloudflare';
+	target: BuiltinFlueTarget | FlueTarget;
 	output?: string;
 	port?: number;
 	configFile?: string;
@@ -24,7 +25,7 @@ export interface StartLocalHttpRuntimeOptions {
 }
 
 export interface LocalHttpRuntime {
-	readonly target: 'node' | 'cloudflare';
+	readonly target: string;
 	readonly port: number;
 	readonly url: string;
 	reload(): Promise<void>;
@@ -63,6 +64,24 @@ export async function startLocalHttpRuntime(
 		options.onBuildComplete?.();
 		return { target: 'node', ...runtime };
 	}
+	if (options.target !== 'cloudflare') {
+		const output = path.resolve(options.output ?? path.join(root, 'dist'));
+		await build({
+			root,
+			sourceRoot,
+			output,
+			target: options.target,
+			mode: 'build',
+			log: 'silent',
+			configFile: options.configFile,
+			envFile: options.envFile,
+			temporaryLocalExposure: true,
+		});
+		options.onBuildComplete?.();
+		throwIfAborted(options.signal);
+		const runtime = await startBuiltArtifactRuntime({ ...options, root, output, port });
+		return { target: options.target.name, ...runtime };
+	}
 	const output = path.resolve(options.output ?? path.join(root, 'dist'));
 	const buildOptions: BuildOptions = {
 		root,
@@ -80,6 +99,85 @@ export async function startLocalHttpRuntime(
 	throwIfAborted(options.signal);
 	const started = await startCloudflareLocalRuntime({ root, port, watch: false });
 	return { target: 'cloudflare', ...started };
+}
+
+async function startBuiltArtifactRuntime(
+	options: StartLocalHttpRuntimeOptions & {
+		root: string;
+		output: string;
+		port: number;
+	},
+): Promise<StartedRuntime> {
+	let child: ChildProcess | null = spawn(
+		process.execPath,
+		[path.join(options.output, 'server.mjs')],
+		{
+			cwd: options.root,
+			stdio: ['ignore', 'pipe', 'pipe'],
+			env: { ...options.env, PORT: String(options.port), FLUE_MODE: 'local' },
+		},
+	);
+	const pipe = (stream: LocalHttpRuntimeOutput['stream']) => (data: Buffer) => {
+		for (const line of data.toString().trimEnd().split('\n')) {
+			if (line.trim()) options.onOutput?.({ stream, line });
+		}
+	};
+	child.stdout?.on('data', pipe('stdout'));
+	child.stderr?.on('data', pipe('stderr'));
+	const exited = new Promise<never>((_, reject) => {
+		child?.once('exit', (code, signal) => {
+			reject(
+				new Error(
+					`[flue] External target server exited before it was ready (code=${code ?? 'null'}, signal=${signal ?? 'none'}).`,
+				),
+			);
+		});
+	});
+	await Promise.race([waitForListeningPort(options.port, options.signal), exited]);
+
+	const stop = async () => {
+		const running = child;
+		child = null;
+		if (!running || running.exitCode !== null || running.signalCode !== null) return;
+		await new Promise<void>((resolve) => {
+			let timer: NodeJS.Timeout | undefined;
+			const done = () => {
+				if (timer) clearTimeout(timer);
+				resolve();
+			};
+			running.once('exit', done);
+			running.kill('SIGTERM');
+			timer = setTimeout(() => running.kill('SIGKILL'), 1_000);
+		});
+	};
+	return {
+		port: options.port,
+		url: `http://127.0.0.1:${options.port}`,
+		reload: async () => {},
+		stop,
+		killSync() {
+			const running = child;
+			child = null;
+			if (running && running.exitCode === null && running.signalCode === null)
+				running.kill('SIGKILL');
+		},
+	};
+}
+
+async function waitForListeningPort(port: number, signal?: AbortSignal): Promise<void> {
+	for (;;) {
+		throwIfAborted(signal);
+		if (await canListenToPort(port)) return;
+		await new Promise((resolve) => setTimeout(resolve, 25));
+	}
+}
+
+function canListenToPort(port: number): Promise<boolean> {
+	return new Promise((resolve) => {
+		const socket = createServer();
+		socket.once('error', () => resolve(true));
+		socket.listen(port, '127.0.0.1', () => socket.close(() => resolve(false)));
+	});
 }
 
 async function startInMemoryNodeRuntime(

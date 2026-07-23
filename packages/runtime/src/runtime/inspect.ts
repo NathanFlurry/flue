@@ -10,6 +10,7 @@
 import { RunStoreUnavailableError } from '../errors.ts';
 import {
 	type AgentManifestEntry,
+	type FlueForwardRunIndex,
 	type FlueRuntime,
 	getFlueRuntime,
 	type RunListing,
@@ -34,6 +35,7 @@ export async function getRun(runId: string): Promise<RunRecord | null> {
 	const rt = requireInspectRuntime('getRun');
 
 	if (rt.target === 'node') return rt.runStore.getRun(runId);
+	if (rt.target !== 'cloudflare') return requireForwardRunIndex(rt).getRun(runId);
 
 	// Cloudflare: full records live in the owning per-workflow Durable
 	// Object; resolve the pointer from the index DO, then read the record
@@ -80,5 +82,13 @@ function requireRunListing(rt: FlueRuntime): RunListing {
 		if (!index) throw new RunStoreUnavailableError();
 		return index;
 	}
+	if (rt.target !== 'node') return requireForwardRunIndex(rt);
 	return rt.runStore;
+}
+
+function requireForwardRunIndex(rt: FlueRuntime): FlueForwardRunIndex {
+	if (rt.target === 'node' || rt.target === 'cloudflare') throw new RunStoreUnavailableError();
+	const index = rt.target.routing.runIndex;
+	if (!index) throw new RunStoreUnavailableError();
+	return index;
 }

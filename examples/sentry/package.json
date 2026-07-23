@@ -3,11 +3,11 @@
 	"private": true,
 	"type": "module",
 	"dependencies": {
-		"@flue/runtime": "workspace:*",
+		"@flue/runtime": "workspace:@rivet-dev/labs-flue-runtime@*",
 		"@sentry/node": "*",
 		"hono": "^4.7.0"
 	},
 	"devDependencies": {
-		"@flue/cli": "workspace:*"
+		"@flue/cli": "workspace:@rivet-dev/labs-flue-cli@*"
 	}
 }

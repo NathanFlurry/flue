@@ -2,7 +2,12 @@ import * as fs from 'node:fs';
 import path from 'node:path';
 import { createFlueClient, type FlueClient } from '@flue/sdk';
 import { ulid } from 'ulidx';
-import { type FlueConfig, resolveConfig, resolveConfigPath, type UserFlueConfig } from './config.ts';
+import {
+	type FlueConfig,
+	resolveConfig,
+	resolveConfigPath,
+	type UserFlueConfig,
+} from './config.ts';
 import { createEnvLoader, type EnvLoader, selectEnvFile } from './env.ts';
 import {
 	type LocalHttpRuntime,
@@ -12,6 +17,7 @@ import {
 import { assertRunIdAllowed } from './run-controller.ts';
 import { isAbsoluteServer, parseHeaders, resolveServerUrl } from './run-http.ts';
 import { type RunResource, resolveRunResource } from './run-resource.ts';
+import type { BuiltinFlueTarget, FlueTarget } from './types.ts';
 
 export interface ExecutionLifecycleOptions {
 	resource: string;
@@ -30,7 +36,7 @@ export interface ExecutionLifecycleOptions {
 interface PreparedExecution {
 	readonly resource: RunResource;
 	readonly instanceId: string | undefined;
-	readonly target: 'node' | 'cloudflare' | undefined;
+	readonly target: string | undefined;
 	readonly root: string | undefined;
 	readonly configPath: string | undefined;
 	readonly envFile: string | undefined;
@@ -132,7 +138,7 @@ export function createExecutionLifecycle(options: ExecutionLifecycleOptions): Ex
 			return {
 				resource,
 				instanceId: resource.kind === 'agent' ? (options.instanceId ?? ulid()) : undefined,
-				target: application?.cfg.target,
+				target: application ? targetName(application.cfg.target) : undefined,
 				root: application?.cfg.root,
 				configPath: application?.configPath,
 				envFile: application?.envFile,
@@ -181,7 +187,7 @@ export function createExecutionLifecycle(options: ExecutionLifecycleOptions): Ex
 		runtime = await startLocalHttpRuntime({
 			root: application.cfg.root,
 			sourceRoot: application.cfg.sourceRoot,
-			output: application.cfg.target === 'cloudflare' ? application.cfg.output : undefined,
+			output: application.cfg.target === 'node' ? undefined : application.cfg.output,
 			target: application.cfg.target,
 			configFile: application.configPath,
 			envFile: application.envFile,
@@ -192,7 +198,13 @@ export function createExecutionLifecycle(options: ExecutionLifecycleOptions): Ex
 	}
 }
 
-async function resolveLocalApplication(options: ExecutionLifecycleOptions): Promise<LocalApplication> {
+function targetName(target: BuiltinFlueTarget | FlueTarget): string {
+	return typeof target === 'string' ? target : target.name;
+}
+
+async function resolveLocalApplication(
+	options: ExecutionLifecycleOptions,
+): Promise<LocalApplication> {
 	const cwd = process.cwd();
 	const searchFrom = options.explicitRoot ?? cwd;
 	const initialConfigPath =
@@ -240,7 +252,9 @@ function resolveRemoteResource(value: string): RunResource {
 }
 
 function snapshotFiles(paths: readonly string[]): Map<string, string | undefined> {
-	return new Map(paths.map((file) => [file, fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined]));
+	return new Map(
+		paths.map((file) => [file, fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined]),
+	);
 }
 
 function restoreFiles(snapshot: ReadonlyMap<string, string | undefined>): void {

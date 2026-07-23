@@ -59,9 +59,11 @@ Build agents that can safely take action, maintain continuity, and connect to th
 
 - **[Node.js](https://flueframework.com/docs/ecosystem/deploy/node/)**
 - **[Cloudflare Workers](https://flueframework.com/docs/ecosystem/deploy/cloudflare/)**
+- **[Rivet](https://flueframework.com/docs/ecosystem/deploy/rivet/)**
 - **[GitHub Actions](https://flueframework.com/docs/ecosystem/deploy/github-actions/)**
 - **[GitLab CI/CD](https://flueframework.com/docs/ecosystem/deploy/gitlab-ci/)**
 - **[Daytona](https://flueframework.com/docs/ecosystem/sandboxes/daytona/)**
+- **[agentOS](https://flueframework.com/docs/ecosystem/sandboxes/agentos/)**
 - **[Render](https://flueframework.com/docs/ecosystem/deploy/render/)**
 
 ## Packages

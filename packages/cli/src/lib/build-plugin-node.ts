@@ -285,12 +285,11 @@ configureFlueRuntime({
   admitWorkflow: ({ workflowName, input }) => {
     const workflow = workflows.find((record) => record.name === workflowName)?.definition;
     if (!workflow) throw new Error('[flue] Internal workflow admission target is not registered.');
-    return admitDetachedWorkflow({
-      workflowName,
-      workflow,
-      input,
-      request: new Request('https://flue.invalid/_internal/workflows/' + encodeURIComponent(workflowName), { method: 'POST' }),
-      createContext: createWorkflowContextForRequest,
+	    return admitDetachedWorkflow({
+	      workflowName,
+	      workflow,
+	      input,
+	      createContext: createWorkflowContextForRequest,
       runStore,
       eventStreamStore,
       activityGate,

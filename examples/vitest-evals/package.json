@@ -11,11 +11,11 @@
 		"evals:json": "vitest run --config vitest.evals.config.ts --reporter=vitest-evals/reporter --reporter=json --outputFile.json=vitest-results.json"
 	},
 	"dependencies": {
-		"@flue/runtime": "workspace:*",
+		"@flue/runtime": "workspace:@rivet-dev/labs-flue-runtime@*",
 		"valibot": "^1.0.0"
 	},
 	"devDependencies": {
-		"@flue/cli": "workspace:*",
+		"@flue/cli": "workspace:@rivet-dev/labs-flue-cli@*",
 		"@flue/sdk": "workspace:*",
 		"typescript": "^6.0.3",
 		"vitest": "^4.1.6",

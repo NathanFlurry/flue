@@ -70,11 +70,13 @@ before(async () => {
 			twilio: 'channel--twilio.md',
 			messenger: 'channel--messenger.md',
 			daytona: 'sandbox--daytona.md',
+			agentos: 'sandbox--agentos.md',
 			postgres: 'database--postgres.md',
 			libsql: 'database--libsql.md',
 			mongodb: 'database--mongodb.md',
 			mysql: 'database--mysql.md',
 			redis: 'database--redis.md',
+			rivet: 'database--rivet.md',
 			supabase: 'database--supabase.md',
 			turso: 'database--turso.md',
 			valkey: 'database--valkey.md',
@@ -167,9 +169,14 @@ describe('flue add', () => {
 		);
 		assert.match(result.stderr, /flue add database mysql\s+database\s+https:\/\/www\.mysql\.com/);
 		assert.match(result.stderr, /flue add database redis\s+database\s+https:\/\/redis\.io/);
+		assert.match(result.stderr, /flue add database rivet\s+database\s+https:\/\/rivet\.dev/);
 		assert.match(result.stderr, /flue add database supabase\s+database\s+https:\/\/supabase\.com/);
 		assert.match(result.stderr, /flue add database turso\s+database\s+https:\/\/turso\.tech/);
 		assert.match(result.stderr, /flue add database valkey\s+database\s+https:\/\/valkey\.io/);
+		assert.match(
+			result.stderr,
+			/flue add sandbox agentos\s+sandbox\s+https:\/\/agentos-sdk\.dev/,
+		);
 		assert.match(
 			result.stderr,
 			/flue add tooling braintrust\s+tooling\s+https:\/\/www\.braintrust\.dev/,
@@ -192,6 +199,17 @@ describe('flue add', () => {
 		assert.ok(result.stdout.includes('<source-dir>/sandboxes/daytona.ts'));
 		assert.ok(result.stdout.includes("'../sandboxes/daytona'"));
 		assert.ok(!result.stdout.includes('/connectors/'));
+	});
+
+	it('prints the agentOS sandbox with a user-owned Rivet registry', async () => {
+		const result = await runCli(['add', 'sandbox', 'agentos', '--print']);
+
+		assert.equal(result.code, 0);
+		assert.ok(result.stdout.includes('@rivet-dev/agentos-flue'));
+		assert.ok(result.stdout.includes('agentOSSandbox'));
+		assert.ok(result.stdout.includes('actors.ts'));
+		assert.ok(result.stdout.includes("registry } from '../../actors'"));
+		assert.ok(result.stdout.includes("model: 'anthropic/claude-sonnet-5'"));
 	});
 
 	it('prints the WhatsApp channel blueprint', async () => {
@@ -488,6 +506,17 @@ describe('flue add', () => {
 			assert.ok(result.stdout.includes('keyPrefix'));
 			assert.ok(result.stdout.includes('This comparison is required when the marker is missing.'));
 		}
+	});
+
+	it('prints Rivet database guidance without generating a standalone adapter', async () => {
+		const result = await runCli(['add', 'database', 'rivet', '--print']);
+
+		assert.equal(result.code, 0);
+		assert.ok(result.stdout.includes('@rivet-dev/flue'));
+		assert.ok(result.stdout.includes("rivet({ actors: './actors.ts' })"));
+		assert.match(result.stdout, /actor-local\s+SQLite/);
+		assert.match(result.stdout, /must not generate\s+a\s+`db\.ts`/);
+		assert.match(result.stdout, /no\s+`db\.ts`\s+was created/);
 	});
 
 	it('prints the Braintrust tooling blueprint with target-agnostic tracing', async () => {

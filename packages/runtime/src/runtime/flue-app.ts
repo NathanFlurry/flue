@@ -40,8 +40,18 @@ import {
 } from './handle-conversation-routes.ts';
 import { handleStreamHead, handleStreamRead } from './handle-stream-routes.ts';
 import { generateWorkflowRunId } from './ids.ts';
-import { invokeWorkflow, type WorkflowInvocationReceipt, type WorkflowInvokeRequest } from './invoke.ts';
-import type { RunStore, WorkflowRunPointer } from './run-store.ts';
+import {
+	invokeWorkflow,
+	type WorkflowInvocationReceipt,
+	type WorkflowInvokeRequest,
+} from './invoke.ts';
+import type {
+	ListRunsOpts,
+	ListRunsResponse,
+	RunRecord,
+	RunStore,
+	WorkflowRunPointer,
+} from './run-store.ts';
 import type { RuntimeActivityGate } from './runtime-activity-gate.ts';
 
 import {
@@ -85,10 +95,7 @@ interface RuntimeBase {
 export interface NodeRuntime extends RuntimeBase {
 	target: 'node';
 	createWorkflowContext: CreateWorkflowContextFn;
-	createAgentAdmission: (
-		agentName: string,
-		instanceId: string,
-	) => AttachedAgentSubmissionAdmission;
+	createAgentAdmission: (agentName: string, instanceId: string) => AttachedAgentSubmissionAdmission;
 	/**
 	 * Abort all in-flight and queued durable work for an agent instance.
 	 * Resolves `true` when there was unsettled work to abort. Terminal
@@ -138,7 +145,32 @@ export interface CloudflareRuntime extends RuntimeBase {
 	createRunIndexForRequest: (env: unknown) => RunListing | undefined;
 }
 
-export type FlueRuntime = NodeRuntime | CloudflareRuntime;
+export type FlueForwardTarget =
+	| { kind: 'agent'; agentName: string; instanceId: string }
+	| { kind: 'workflow'; workflowName: string; instanceId: string }
+	| { kind: 'run'; workflowName: string; runId: string };
+
+export interface FlueForwardRunIndex {
+	lookupRun(id: string): Promise<WorkflowRunPointer | null>;
+	getRun(id: string): Promise<RunRecord | null>;
+	listRuns(options?: ListRunsOpts): Promise<ListRunsResponse>;
+}
+
+export interface FlueForwardRouter {
+	forward(request: Request, target: FlueForwardTarget): Promise<Response | null>;
+	runIndex?: FlueForwardRunIndex;
+}
+
+export interface FlueRuntimeTarget {
+	name: string;
+	routing: FlueForwardRouter;
+}
+
+export interface CustomRuntime extends RuntimeBase {
+	target: FlueRuntimeTarget;
+}
+
+export type FlueRuntime = NodeRuntime | CloudflareRuntime | CustomRuntime;
 
 /** Cross-deployment run lookup/listing surface of a {@link RunStore}. */
 export type RunListing = Pick<RunStore, 'lookupRun' | 'listRuns'>;
@@ -273,11 +305,7 @@ export function flue(): Hono {
 	);
 	app.all('/workflows/:name', workflowRouteHandler);
 
-	app.post(
-		'/agents/:name/:id',
-		validated('param', AgentRouteParamSchema),
-		agentRouteHandler,
-	);
+	app.post('/agents/:name/:id', validated('param', AgentRouteParamSchema), agentRouteHandler);
 	// Abort all in-flight/queued work for an agent instance. A distinct (longer)
 	// path, so it never collides with the agent prompt/stream routes above.
 	app.all('/agents/:name/:id/abort', abortRouteHandler);
@@ -391,17 +419,23 @@ const workflowRouteHandler: MiddlewareHandler = async (c) => {
 			});
 		}
 
+		if (rt.target !== 'cloudflare') {
+			const response = await rt.target.routing.forward(request, {
+				kind: 'workflow',
+				workflowName: name,
+				instanceId: generateWorkflowRunId(),
+			});
+			if (response) return response;
+			throw new RouteNotFoundError({ method: c.req.method, path: new URL(c.req.url).pathname });
+		}
+
 		// One workflow run = one workflow DO instance. The instanceId IS the
 		// runId; the DO it lands on then re-uses that value to seed its run
 		// record via handleWorkflowRequest({ runId: instanceId, ... }).
-		const response = await rt.routeWorkflowRequest(
-			request,
-			c.env,
-			{
-				workflowName: name,
-				instanceId: generateWorkflowRunId(),
-			},
-		);
+		const response = await rt.routeWorkflowRequest(request, c.env, {
+			workflowName: name,
+			instanceId: generateWorkflowRunId(),
+		});
 		if (response) return response;
 		throw new RouteNotFoundError({ method: c.req.method, path: new URL(c.req.url).pathname });
 	});
@@ -444,11 +478,14 @@ const agentRouteHandler: MiddlewareHandler = async (c) => {
 				});
 			}
 
-			// Cloudflare: forward to the agent DO.
-			const response = await rt.routeAgentRequest(request, c.env, {
-				agentName: name,
-				instanceId: id,
-			});
+			const response =
+				rt.target === 'cloudflare'
+					? await rt.routeAgentRequest(request, c.env, { agentName: name, instanceId: id })
+					: await rt.target.routing.forward(request, {
+							kind: 'agent',
+							agentName: name,
+							instanceId: id,
+						});
 			if (response) return response;
 			throw new RouteNotFoundError({ method: c.req.method, path: new URL(c.req.url).pathname });
 		}
@@ -466,10 +503,14 @@ const agentRouteHandler: MiddlewareHandler = async (c) => {
 			});
 		}
 
-		const response = await rt.routeAgentRequest(request, c.env, {
-			agentName: name,
-			instanceId: id,
-		});
+		const response =
+			rt.target === 'cloudflare'
+				? await rt.routeAgentRequest(request, c.env, { agentName: name, instanceId: id })
+				: await rt.target.routing.forward(request, {
+						kind: 'agent',
+						agentName: name,
+						instanceId: id,
+					});
 		if (response) return response;
 
 		throw new RouteNotFoundError({
@@ -509,12 +550,14 @@ const abortRouteHandler: MiddlewareHandler = async (c) => {
 			const aborted = await rt.abortAgentInstance(name, id);
 			return Response.json({ aborted });
 		}
-		// Cloudflare: forward to the owning agent DO, which recognizes the
-		// abort path and settles via its coordinator.
-		const response = await rt.routeAgentRequest(request, c.env, {
-			agentName: name,
-			instanceId: id,
-		});
+		const response =
+			rt.target === 'cloudflare'
+				? await rt.routeAgentRequest(request, c.env, { agentName: name, instanceId: id })
+				: await rt.target.routing.forward(request, {
+						kind: 'agent',
+						agentName: name,
+						instanceId: id,
+					});
 		if (response) return response;
 		throw new RouteNotFoundError({ method: c.req.method, path: new URL(c.req.url).pathname });
 	});
@@ -551,11 +594,14 @@ const attachmentsRouteHandler: MiddlewareHandler = async (c) => {
 				attachmentId,
 			});
 		}
-		// Cloudflare: forward to the agent DO, which owns the attachment bytes.
-		const response = await rt.routeAgentRequest(request, c.env, {
-			agentName: name,
-			instanceId: id,
-		});
+		const response =
+			rt.target === 'cloudflare'
+				? await rt.routeAgentRequest(request, c.env, { agentName: name, instanceId: id })
+				: await rt.target.routing.forward(request, {
+						kind: 'agent',
+						agentName: name,
+						instanceId: id,
+					});
 		if (response) return response;
 		throw new RouteNotFoundError({ method: c.req.method, path: new URL(c.req.url).pathname });
 	});
@@ -613,10 +659,7 @@ const channelRouteHandler: MiddlewareHandler = async (c) => {
 	return response;
 };
 
-function retainActivityLease(
-	response: Response,
-	lease: { release(): void },
-): Response {
+function retainActivityLease(response: Response, lease: { release(): void }): Response {
 	const body = response.body;
 	if (!body) {
 		lease.release();
@@ -708,10 +751,17 @@ const runStreamReadHandler: MiddlewareHandler = async (c) => {
 			return nodeStreamReadResponse(rt, method, runStreamPath(runId), c.req.raw);
 		}
 
-		const response = await rt.routeRunRequest(c.req.raw, c.env, {
-			workflowName: workflow.name,
-			runId,
-		});
+		const response =
+			rt.target === 'cloudflare'
+				? await rt.routeRunRequest(c.req.raw, c.env, {
+						workflowName: workflow.name,
+						runId,
+					})
+				: await rt.target.routing.forward(c.req.raw, {
+						kind: 'run',
+						workflowName: workflow.name,
+						runId,
+					});
 		if (response) return response;
 		throw new RunNotFoundError({ runId });
 	});
@@ -760,6 +810,11 @@ async function findRunPointer(
 ): Promise<WorkflowRunPointer | null> {
 	if (rt.target === 'cloudflare') {
 		const index = rt.createRunIndexForRequest(env);
+		if (!index) throw new RunStoreUnavailableError();
+		return index.lookupRun(runId);
+	}
+	if (rt.target !== 'node') {
+		const index = rt.target.routing.runIndex;
 		if (!index) throw new RunStoreUnavailableError();
 		return index.lookupRun(runId);
 	}

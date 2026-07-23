@@ -12,17 +12,18 @@
  * The Node path treats every non-ignored change as a rebuild trigger; the
  * Cloudflare path filters to structural changes only.
  */
+import { type ChildProcess, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import { createServer } from 'node:net';
 import * as path from 'node:path';
 import createDebug from 'debug';
-import { build, discoverAgents, discoverChannels, discoverWorkflows } from './build.ts';
 import pc from 'picocolors';
+import { build, discoverAgents, discoverChannels, discoverWorkflows } from './build.ts';
 import { createEnvLoader, type EnvLoader, selectEnvFile } from './env.ts';
 import { type LocalHttpRuntime, startCloudflareLocalRuntime } from './local-http-runtime.ts';
 import { createNodeLocalRuntime, type NodeLocalRuntime } from './node-local-runtime.ts';
 import { devLog, devServerBanner, error, note } from './terminal.ts';
-import type { BuildOptions } from './types.ts';
+import type { BuildOptions, BuiltinFlueTarget, FlueTarget } from './types.ts';
 
 const debugDev = createDebug('flue:dev');
 const debugWatch = createDebug('flue:dev:watch');
@@ -39,7 +40,7 @@ export interface DevOptions {
 	 * See {@link BuildOptions.output} for details.
 	 */
 	output?: string;
-	target: 'node' | 'cloudflare';
+	target: BuiltinFlueTarget | FlueTarget;
 	/** Defaults to 3583 ("FLUE" on a phone keypad). */
 	port?: number;
 	strictPort?: boolean;
@@ -98,14 +99,15 @@ export async function dev(options: DevOptions): Promise<void> {
 	const root = path.resolve(options.root);
 	const sourceRoot = path.resolve(options.sourceRoot);
 	const output = path.resolve(options.output ?? path.join(root, 'dist'));
+	const devMode = resolveDevMode(options.target);
 	const requestedPort = options.port ?? DEFAULT_DEV_PORT;
 	const port =
-		options.target === 'node' && options.strictPort !== true
+		devMode !== 'cloudflare-vite' && options.strictPort !== true
 			? await selectAvailableDevPort(requestedPort)
 			: requestedPort;
 	debugDev(
 		'starting target=%s root=%s source=%s output=%s port=%d',
-		options.target,
+		targetName(options.target),
 		root,
 		sourceRoot,
 		output,
@@ -121,19 +123,23 @@ export async function dev(options: DevOptions): Promise<void> {
 		sourceRoot,
 		output,
 		target: options.target,
-		mode: options.target === 'cloudflare' ? 'development' : 'build',
+		mode: devMode === 'cloudflare-vite' ? 'development' : 'build',
 		log: 'silent',
 		configFile: options.configFile,
 		envFile: fs.existsSync(envFile) ? envFile : undefined,
 	};
 
-	if (options.target === 'cloudflare') {
+	if (devMode !== 'node-in-memory') {
 		try {
-			await envLoader.withApplied(() => build(buildOptions));
+			if (devMode === 'cloudflare-vite') {
+				await envLoader.withApplied(() => build(buildOptions));
+			} else {
+				await build(buildOptions);
+			}
 		} catch (err) {
 			throw new Error(`Initial build failed: ${err instanceof Error ? err.message : String(err)}`);
 		}
-		envLoader.restore();
+		if (devMode === 'cloudflare-vite') envLoader.restore();
 	}
 	let reloader!: DevReloader;
 	let rebuilder!: Rebuilder;
@@ -150,7 +156,7 @@ export async function dev(options: DevOptions): Promise<void> {
 		rebuilder.schedule();
 	};
 	reloader =
-		options.target === 'node'
+		devMode === 'node-in-memory'
 			? new NodeReloader({
 					root,
 					sourceRoot,
@@ -158,23 +164,27 @@ export async function dev(options: DevOptions): Promise<void> {
 					viteConfig: options.viteConfig,
 					onProjectChange,
 				})
-			: new CloudflareReloader({
-					root,
-					sourceRoot,
-					port,
-					viteConfig: options.viteConfig,
-					onProjectChange,
-				});
+			: devMode === 'built-artifact'
+				? new BuiltArtifactReloader({ root, output, port, onProjectChange })
+				: new CloudflareReloader({
+						root,
+						sourceRoot,
+						port,
+						viteConfig: options.viteConfig,
+						onProjectChange,
+					});
 	const rebuild =
-		options.target === 'cloudflare'
+		devMode === 'cloudflare-vite'
 			? () => envLoader.withApplied(() => build(buildOptions))
-			: async () => ({ changed: true });
+			: devMode === 'built-artifact'
+				? () => build(buildOptions)
+				: async () => ({ changed: true });
 	rebuilder = createRebuilder(reloader, rebuild);
 
 	await reloader.start();
 	debugDev(
 		'ready target=%s url=%s duration=%dms',
-		options.target,
+		targetName(options.target),
 		reloader.url,
 		Date.now() - startedAt,
 	);
@@ -395,6 +405,138 @@ class NodeReloader implements DevReloader {
 	}
 }
 
+// ─── Built-artifact reloader (external targets) ────────────────────────────
+
+class BuiltArtifactReloader implements DevReloader {
+	private child: ChildProcess | null = null;
+	private draining: ChildProcess | null = null;
+	private watcher: fs.FSWatcher | null = null;
+	private readonly root: string;
+	private readonly output: string;
+	private readonly port: number;
+	private readonly serverPath: string;
+	private readonly onProjectChange: (filePath: string) => void;
+	readonly url: string;
+
+	constructor(opts: {
+		root: string;
+		output: string;
+		port: number;
+		onProjectChange: (filePath: string) => void;
+	}) {
+		this.root = opts.root;
+		this.output = opts.output;
+		this.port = opts.port;
+		this.serverPath = path.join(opts.output, 'server.mjs');
+		this.onProjectChange = opts.onProjectChange;
+		this.url = `http://localhost:${this.port}`;
+	}
+
+	async start(): Promise<void> {
+		this.startWatcher();
+		this.spawn();
+	}
+
+	shouldRebuildOn(_relPath: string): boolean {
+		return true;
+	}
+
+	async reload(_buildChanged: boolean): Promise<void> {
+		await this.killChild();
+		this.spawn();
+	}
+
+	async stop(): Promise<void> {
+		this.watcher?.close();
+		this.watcher = null;
+		await this.killChild();
+	}
+
+	killSync(): void {
+		this.watcher?.close();
+		for (const child of [this.child, this.draining]) {
+			if (!child || child.exitCode !== null || child.signalCode !== null) continue;
+			try {
+				child.kill('SIGKILL');
+			} catch {
+				/* best effort */
+			}
+		}
+	}
+
+	private startWatcher(): void {
+		this.watcher = fs.watch(this.root, { recursive: true }, (_event, filename) => {
+			if (!filename) return;
+			const rel = filename.toString().replace(/\\/g, '/');
+			const parts = rel.split('/');
+			if (
+				parts.some((part) => part === 'node_modules' || (part.startsWith('.') && part !== '.flue'))
+			) {
+				return;
+			}
+			const absolute = path.resolve(this.root, rel);
+			const outputRelative = path.relative(this.output, absolute);
+			if (!outputRelative.startsWith('..') && !path.isAbsolute(outputRelative)) return;
+			this.onProjectChange(absolute);
+		});
+	}
+
+	private spawn(): void {
+		const child = spawn(process.execPath, [this.serverPath], {
+			stdio: ['ignore', 'pipe', 'pipe'],
+			cwd: this.root,
+			env: { ...process.env, PORT: String(this.port), FLUE_MODE: 'local' },
+		});
+		this.child = child;
+		const pipe = (data: Buffer) => {
+			for (const line of data.toString().trimEnd().split('\n')) {
+				if (line.trim()) devLog(line);
+			}
+		};
+		child.stdout?.on('data', pipe);
+		child.stderr?.on('data', pipe);
+		child.on('exit', (code, signal) => {
+			if (this.child !== child) return;
+			this.child = null;
+			if (code !== 0 && code !== null) {
+				error(`External target server exited (code=${code}, signal=${signal ?? 'none'})`);
+			}
+		});
+	}
+
+	private async killChild(): Promise<void> {
+		const child = this.child;
+		this.child = null;
+		if (!child || child.exitCode !== null || child.signalCode !== null) return;
+		this.draining = child;
+		await new Promise<void>((resolve) => {
+			let timer: NodeJS.Timeout | undefined;
+			let settled = false;
+			const done = () => {
+				if (settled) return;
+				settled = true;
+				if (timer) clearTimeout(timer);
+				if (this.draining === child) this.draining = null;
+				resolve();
+			};
+			child.once('exit', done);
+			try {
+				child.kill('SIGTERM');
+			} catch {
+				done();
+				return;
+			}
+			timer = setTimeout(() => {
+				try {
+					child.kill('SIGKILL');
+				} catch {
+					done();
+				}
+			}, 1_000);
+		});
+	}
+}
+
 // ─── Cloudflare reloader ────────────────────────────────────────────────────
 
 class CloudflareReloader implements DevReloader {
@@ -459,6 +601,18 @@ class CloudflareReloader implements DevReloader {
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
+
+type DevMode = 'node-in-memory' | 'built-artifact' | 'cloudflare-vite';
+
+function resolveDevMode(target: BuiltinFlueTarget | FlueTarget): DevMode {
+	if (target === 'node') return 'node-in-memory';
+	if (target === 'cloudflare') return 'cloudflare-vite';
+	return target.build.bundle === 'vite-cloudflare' ? 'cloudflare-vite' : 'built-artifact';
+}
+
+function targetName(target: BuiltinFlueTarget | FlueTarget): string {
+	return typeof target === 'string' ? target : target.name;
+}
 
 async function selectAvailableDevPort(start: number): Promise<number> {
 	for (let port = start; port <= 65_535; port += 1) {
