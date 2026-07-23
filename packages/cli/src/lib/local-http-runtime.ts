@@ -51,6 +51,8 @@ interface StartedRuntime {
 	killSync(): void;
 }
 
+const EXTERNAL_TARGET_STOP_TIMEOUT_MS = 60_000;
+
 export async function startLocalHttpRuntime(
 	options: StartLocalHttpRuntimeOptions,
 ): Promise<LocalHttpRuntime> {
@@ -147,7 +149,7 @@ async function startBuiltArtifactRuntime(
 			};
 			running.once('exit', done);
 			running.kill('SIGTERM');
-			timer = setTimeout(() => running.kill('SIGKILL'), 1_000);
+			timer = setTimeout(() => running.kill('SIGKILL'), EXTERNAL_TARGET_STOP_TIMEOUT_MS);
 		});
 	};
 	return {

@@ -16,7 +16,7 @@
 	},
 	"devDependencies": {
 		"@flue/cli": "workspace:@rivet-dev/labs-flue-cli@*",
-		"@flue/sdk": "workspace:*",
+		"@flue/sdk": "workspace:@rivet-dev/labs-flue-sdk@*",
 		"typescript": "^6.0.3",
 		"vitest": "^4.1.6",
 		"vitest-evals": "^0.13.1"

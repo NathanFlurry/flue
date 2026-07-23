@@ -44,7 +44,7 @@
 	"dependencies": {
 		"@cloudflare/vite-plugin": "^1.39.2",
 		"@flue/runtime": "workspace:@rivet-dev/labs-flue-runtime@*",
-		"@flue/sdk": "workspace:*",
+		"@flue/sdk": "workspace:@rivet-dev/labs-flue-sdk@*",
 		"@hono/node-server": "^2.0.3",
 		"@vercel/detect-agent": "^1.2.3",
 		"debug": "^4.4.3",
