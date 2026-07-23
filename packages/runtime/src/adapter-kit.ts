@@ -108,6 +108,8 @@ export {
 export type {
 	CreateAgentContextFn,
 	CreateAgentContextOptions,
+	CreateDetachedWorkflowContextFn,
+	CreateDetachedWorkflowContextOptions,
 	CreateWorkflowContextFn,
 	CreateWorkflowContextOptions,
 	FailRecoveredRunOptions,

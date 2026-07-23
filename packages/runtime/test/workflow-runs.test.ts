@@ -39,11 +39,11 @@ function createContext({
 	runId,
 	request,
 	initialEventIndex,
-}: {
-	runId: string;
-	request: Request;
-	initialEventIndex?: number;
-}) {
+	}: {
+		runId: string;
+		request?: Request;
+		initialEventIndex?: number;
+	}) {
 	return createFlueContext({
 		id: runId,
 		runId,
@@ -191,7 +191,6 @@ describe('invoke()', () => {
 					workflowName,
 					workflow: target,
 					input,
-					request: new Request('https://flue.invalid/_internal/workflow', { method: 'POST' }),
 					createContext,
 					runStore,
 					eventStreamStore,
@@ -205,6 +204,30 @@ describe('invoke()', () => {
 		});
 		expect(await eventStreamStore.getStreamMeta(`runs/${receipt.runId}`)).toBeDefined();
 		release();
+		await vi.waitFor(async () => {
+			expect((await runStore.getRun(receipt.runId))?.status).toBe('completed');
+		});
+	});
+
+	it('leaves request context undefined for non-HTTP workflow admission', async () => {
+		const target = workflow(async () => ({ done: true }));
+		const runStore = new InMemoryRunStore();
+		const eventStreamStore = createTestEventStreamStore();
+		let contextRequest: Request | undefined;
+
+		const receipt = await admitDetachedWorkflow({
+			workflowName: 'target',
+			workflow: target,
+			input: {},
+			createContext: ({ runId, request }) => {
+				contextRequest = request;
+				return createContext({ runId, request });
+			},
+			runStore,
+			eventStreamStore,
+		});
+
+		expect(contextRequest).toBeUndefined();
 		await vi.waitFor(async () => {
 			expect((await runStore.getRun(receipt.runId))?.status).toBe('completed');
 		});

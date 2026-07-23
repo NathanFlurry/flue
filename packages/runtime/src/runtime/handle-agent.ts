@@ -78,6 +78,16 @@ export type CreateWorkflowContextFn = (
 	options: CreateWorkflowContextOptions,
 ) => FlueContextInternal;
 
+export interface CreateDetachedWorkflowContextOptions {
+	runId: string;
+	request?: Request;
+	initialEventIndex?: number;
+}
+
+export type CreateDetachedWorkflowContextFn = (
+	options: CreateDetachedWorkflowContextOptions,
+) => FlueContextInternal;
+
 export interface WorkflowSchedulingPhases {
 	admitted: Promise<void>;
 	completion: Promise<unknown>;
@@ -195,7 +205,8 @@ export async function handleWorkflowRequest(opts: HandleWorkflowOptions): Promis
 			workflow,
 			input,
 			request,
-			createContext,
+			createContext: (options) =>
+				createContext({ ...options, request: options.request ?? request }),
 			startWorkflowAdmission,
 			runStore,
 			eventStreamStore,
@@ -231,8 +242,8 @@ export interface WorkflowAttachedInvocationResult {
 export interface FailRecoveredRunOptions {
 	workflowName: string;
 	runId: string;
-	request: Request;
-	createContext: CreateWorkflowContextFn;
+	request?: Request;
+	createContext: CreateDetachedWorkflowContextFn;
 	error: unknown;
 	runStore?: RunStore;
 	eventStreamStore: EventStreamStore;
@@ -242,8 +253,9 @@ export interface AdmitDetachedWorkflowOptions {
 	workflowName: string;
 	workflow: WorkflowDefinition;
 	input: unknown;
-	request: Request;
-	createContext: CreateWorkflowContextFn;
+	request?: Request;
+	traceCarrier?: FlueTraceCarrier;
+	createContext: CreateDetachedWorkflowContextFn;
 	startWorkflowAdmission?: StartWorkflowAdmissionFn;
 	runStore?: RunStore;
 	eventStreamStore: EventStreamStore;
@@ -256,9 +268,9 @@ interface WorkflowAdmissionOptions {
 	runId: string;
 	workflow: WorkflowDefinition;
 	input: unknown;
-	request: Request;
+	request?: Request;
 	traceCarrier?: FlueTraceCarrier;
-	createContext: CreateWorkflowContextFn;
+	createContext: CreateDetachedWorkflowContextFn;
 	startWorkflowAdmission: StartWorkflowAdmissionFn;
 	runStore?: RunStore;
 	eventStreamStore: EventStreamStore;
@@ -284,7 +296,7 @@ async function prepareWorkflowExecution(
 		workflow,
 		input,
 		request,
-		traceCarrier = extractTraceCarrier(request.headers),
+		traceCarrier = request ? extractTraceCarrier(request.headers) : undefined,
 		createContext,
 		startWorkflowAdmission,
 		runStore,
@@ -372,6 +384,7 @@ export async function admitDetachedWorkflow(
 		workflow: opts.workflow,
 		input: opts.input,
 		request: opts.request,
+		traceCarrier: opts.traceCarrier,
 		createContext: opts.createContext,
 		startWorkflowAdmission: opts.startWorkflowAdmission ?? defaultStartWorkflowAdmission,
 		runStore: opts.runStore,
@@ -544,7 +557,8 @@ export async function invokeWorkflowAttached(
 		input: opts.input,
 		request: opts.request,
 		traceCarrier: extractTraceCarrier(opts.request.headers),
-		createContext: opts.createContext,
+		createContext: (options) =>
+			opts.createContext({ ...options, request: options.request ?? opts.request }),
 		runStore: opts.runStore,
 		eventStreamStore: opts.eventStreamStore,
 	});
@@ -586,9 +600,9 @@ interface WorkflowRunLifecycleOptions {
 	workflowName: string;
 	runId: string;
 	input: unknown;
-	request: Request;
+	request?: Request;
 	traceCarrier?: FlueTraceCarrier;
-	createContext: CreateWorkflowContextFn;
+	createContext: CreateDetachedWorkflowContextFn;
 	runStore?: RunStore;
 	eventStreamStore: EventStreamStore;
 	requirePersistedAdmission?: boolean;
