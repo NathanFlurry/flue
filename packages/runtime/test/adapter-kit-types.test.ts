@@ -1,5 +1,6 @@
 import {
 	type AgentExecutionStore,
+	type AgentDefinition,
 	type AgentSubmission,
 	type AgentSubmissionInput,
 	type AgentSubmissionStore,
@@ -10,10 +11,12 @@ import {
 	type CreateRunInput,
 	type ConversationStreamStore,
 	configureFlueRuntime,
+	createDispatchAgentSubmissionInput,
 	type createAgentSubmissionSessionHandler,
 	createDefaultFlueApp,
 	createDirectAgentSubmissionInput,
 	createFlueContext,
+	createSessionStorageKey,
 	createSqlRunStore,
 	type AttachmentStore,
 	type EventStreamReadResult,
@@ -23,6 +26,9 @@ import {
 	failRecoveredRun,
 	generateWorkflowRunId,
 	handleAgentRequest,
+	handleAgentAttachmentRead,
+	handleAgentConversationHead,
+	handleAgentConversationRead,
 	handleRunRouteRequest,
 	handleStreamHead,
 	handleStreamRead,
@@ -37,6 +43,8 @@ import {
 	type SqlConversationDialect,
 	SqliteEventStreamStore,
 	type SubmissionDurability,
+	type DeliveredMessage,
+	type FlueTraceCarrier,
 	submissionSyntheticRequest,
 } from '@flue/runtime/adapter-kit';
 import { describe, expect, it } from 'vitest';
@@ -51,13 +59,18 @@ describe('adapter-kit type surface', () => {
 			assertAgentDispatchAdmissionInput,
 			bashFactoryToSessionEnv,
 			configureFlueRuntime,
+			createDispatchAgentSubmissionInput,
 			createDefaultFlueApp,
 			createDirectAgentSubmissionInput,
 			createFlueContext,
+			createSessionStorageKey,
 			createSqlRunStore,
 			failRecoveredRun,
 			generateWorkflowRunId,
 			handleAgentRequest,
+			handleAgentAttachmentRead,
+			handleAgentConversationHead,
+			handleAgentConversationRead,
 			handleRunRouteRequest,
 			handleStreamHead,
 			handleStreamRead,
@@ -71,6 +84,7 @@ describe('adapter-kit type surface', () => {
 		];
 		type Surface = {
 			executionStore: AgentExecutionStore;
+			agentDefinition: AgentDefinition;
 			submission: AgentSubmission;
 			submissionStore: AgentSubmissionStore;
 			createRun: CreateRunInput;
@@ -84,6 +98,8 @@ describe('adapter-kit type surface', () => {
 			runStore: RunStore;
 			conversationDialect: SqlConversationDialect;
 			durability: SubmissionDurability;
+			deliveredMessage: DeliveredMessage;
+			traceCarrier: FlueTraceCarrier;
 			sessionHandlerFactory: typeof createAgentSubmissionSessionHandler;
 		};
 		const _typeOnly: Surface | undefined = undefined;
