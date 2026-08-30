@@ -535,6 +535,113 @@ describe('workflow invocation', () => {
 		expect(middleware).toHaveBeenCalledOnce();
 	});
 
+	it('disposes sandbox resources when a workflow context reaches its terminal state', async () => {
+		const cleanup = vi.fn(async () => {});
+		const target = defineWorkflow({
+			agent: defineAgent(() => ({
+				model: 'anthropic/claude-haiku-4-5',
+				sandbox: {
+					async createSessionEnv({ onDispose }) {
+						onDispose?.(cleanup);
+						return createNoopSessionEnv();
+					},
+				},
+			})),
+			run: async () => ({ complete: true }),
+		});
+		const app = createApp({
+			target: 'node',
+			workflows: [httpWorkflowRecord('cleanup', target)],
+			createWorkflowContext: createContext,
+			runStore: new InMemoryRunStore(),
+		});
+
+		const response = await app.fetch(
+			new Request('http://localhost/flue/workflows/cleanup?wait=result', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: '{}',
+			}),
+		);
+
+		expect(response.status).toBe(200);
+		expect(cleanup).toHaveBeenCalledOnce();
+	});
+
+	it('disposes sandbox resources when workflow initialization fails', async () => {
+		const cleanup = vi.fn(async () => {});
+		const target = defineWorkflow({
+			agent: defineAgent(() => ({
+				model: 'anthropic/claude-haiku-4-5',
+				sandbox: {
+					async createSessionEnv({ onDispose }) {
+						onDispose?.(cleanup);
+						throw new Error('sandbox initialization failed');
+					},
+				},
+			})),
+			run: async () => ({ complete: true }),
+		});
+		const app = createApp({
+			target: 'node',
+			workflows: [httpWorkflowRecord('cleanup-initialization-failure', target)],
+			createWorkflowContext: createContext,
+			runStore: new InMemoryRunStore(),
+		});
+
+		const response = await app.fetch(
+			new Request(
+				'http://localhost/flue/workflows/cleanup-initialization-failure?wait=result',
+				{
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: '{}',
+				},
+			),
+		);
+
+		expect(response.status).toBe(500);
+		expect(cleanup).toHaveBeenCalledOnce();
+	});
+
+	it('disposes sandbox resources when workflow execution fails', async () => {
+		const cleanup = vi.fn(async () => {});
+		const target = defineWorkflow({
+			agent: defineAgent(() => ({
+				model: 'anthropic/claude-haiku-4-5',
+				sandbox: {
+					async createSessionEnv({ onDispose }) {
+						onDispose?.(cleanup);
+						return createNoopSessionEnv();
+					},
+				},
+			})),
+			run: async () => {
+				throw new Error('workflow failed');
+			},
+		});
+		const app = createApp({
+			target: 'node',
+			workflows: [httpWorkflowRecord('cleanup-execution-failure', target)],
+			createWorkflowContext: createContext,
+			runStore: new InMemoryRunStore(),
+		});
+
+		const response = await app.fetch(
+			new Request(
+				'http://localhost/flue/workflows/cleanup-execution-failure?wait=result',
+				{
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: '{}',
+				},
+			),
+		);
+
+		expect(response.status).toBe(500);
+		expect(cleanup).toHaveBeenCalledOnce();
+	});
+
 	it('rejects invalid Action input before initializing the workflow Agent or sandbox', async () => {
 		const initialize = vi.fn(() => ({ model: 'anthropic/claude-haiku-4-5' as const }));
 		const createSessionEnv = vi.fn(async () => createNoopSessionEnv());
