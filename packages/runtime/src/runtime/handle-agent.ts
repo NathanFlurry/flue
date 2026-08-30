@@ -2,6 +2,7 @@
 
 import { parseActionInput, runActionWithParsedInput } from '../action.ts';
 import type { FlueContextInternal } from '../client.ts';
+import type { Harness } from '../harness.ts';
 import {
 	InvalidRequestError,
 	parseJsonBody,
@@ -335,19 +336,27 @@ async function prepareWorkflowExecution(
 function startWorkflowExecution(execution: AdmittedWorkflowExecution): WorkflowSchedulingPhases {
 	if (execution.scheduling) return execution.scheduling;
 	const { runId, lifecycle, workflow, startWorkflowAdmission } = execution;
-	const run = () =>
-		withWorkflowRunLifecycle(lifecycle, () =>
+	let runStarted = false;
+	const run = () => {
+		runStarted = true;
+		return withWorkflowRunLifecycle(lifecycle, () =>
 			executeWorkflowDefinition(workflow, lifecycle.ctx, lifecycle.input),
 		);
+	};
 	try {
 		const scheduling = startWorkflowAdmission(runId, run);
-		const completion = Promise.resolve(scheduling.completion).finally(() => {
+		const completion = Promise.resolve(scheduling.completion).finally(async () => {
 			execution.activityLease?.release();
 			execution.activityLease = undefined;
+			if (!runStarted) await lifecycle.ctx.dispose();
 		});
 		completion.catch(() => undefined);
 		const admitted = Promise.resolve(scheduling.admitted).catch(async (error) => {
-			await emitRunEnd(lifecycle, { isError: true, error });
+			try {
+				await emitRunEnd(lifecycle, { isError: true, error });
+			} finally {
+				if (!runStarted) await lifecycle.ctx.dispose();
+			}
 			throw error;
 		});
 		execution.scheduling = { admitted, completion };
@@ -357,9 +366,11 @@ function startWorkflowExecution(execution: AdmittedWorkflowExecution): WorkflowS
 		const completion = Promise.reject(error);
 		completion.catch(() => undefined);
 		execution.scheduling = {
-			admitted: emitRunEnd(lifecycle, { isError: true, error }).then(() => {
-				throw error;
-			}),
+			admitted: emitRunEnd(lifecycle, { isError: true, error })
+				.finally(() => lifecycle.ctx.dispose())
+				.then(() => {
+					throw error;
+				}),
 			completion,
 		};
 	}
@@ -461,12 +472,16 @@ export async function failRecoveredRun(opts: FailRecoveredRunOptions): Promise<v
 		runId: opts.runId,
 		traceCarrier: run?.traceCarrier,
 	};
-	await interceptExecution(operation, executionContext, async () => {
-		const flushFanout = subscribeRunFanout(lifecycle);
-		emitRunResume(lifecycle);
-		await flushFanout();
-		await emitRunEnd(lifecycle, { isError: true, error: opts.error });
-	});
+	try {
+		await interceptExecution(operation, executionContext, async () => {
+			const flushFanout = subscribeRunFanout(lifecycle);
+			emitRunResume(lifecycle);
+			await flushFanout();
+			await emitRunEnd(lifecycle, { isError: true, error: opts.error });
+		});
+	} finally {
+		await lifecycle.ctx.dispose();
+	}
 }
 
 async function readRecoveryEvents(opts: FailRecoveredRunOptions): Promise<FlueEvent[]> {
@@ -581,16 +596,21 @@ async function executeWorkflowDefinition(
 	ctx: FlueContextInternal,
 	input: unknown,
 ): Promise<unknown> {
-	const parsedInput = parseActionInput(workflow.action, input);
-	const harness = await ctx.initializeRootHarness(workflow.agent);
+	let harness: Harness | undefined;
 	try {
+		const parsedInput = parseActionInput(workflow.action, input);
+		harness = await ctx.initializeRootHarness(workflow.agent);
 		return await runActionWithParsedInput(
 			workflow.action,
 			{ harness, log: ctx.log },
 			parsedInput,
 		);
 	} finally {
-		await harness.close();
+		try {
+			await harness?.close();
+		} finally {
+			await ctx.dispose();
+		}
 	}
 }
 
@@ -634,6 +654,7 @@ async function createWorkflowRunLifecycle(
 				}),
 			);
 	} catch (error) {
+		await ctx.dispose();
 		console.error(
 			'[flue] Workflow admission error:',
 			{
@@ -659,6 +680,7 @@ async function createWorkflowRunLifecycle(
 				error: serializeError(error),
 			});
 		}
+		await ctx.dispose();
 		throw error;
 	}
 	return { ...options, ctx, startedAt, startedAtMs };

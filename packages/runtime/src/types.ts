@@ -742,6 +742,9 @@ export type SessionToolFactory = (
 	options: SessionToolFactoryOptions,
 ) => AgentTool<any>[];
 
+/** Registers cleanup for resources owned by one persistent Flue context. */
+export type SandboxContextDisposer = () => void | Promise<void>;
+
 /** Wraps external sandboxes (Daytona, CF Containers, etc.) into Flue's SessionEnv. */
 export interface SandboxFactory {
 	/**
@@ -754,7 +757,16 @@ export interface SandboxFactory {
 	 * sandbox adapter that keys provider resources on `id` must tolerate repeated
 	 * calls with the same value.
 	 */
-	createSessionEnv(options: { id: string }): Promise<SessionEnv>;
+	createSessionEnv(options: {
+		id: string;
+		/**
+		 * Register cleanup for the persistent context that owns this environment.
+		 * Flue awaits each registered callback once when that context is permanently
+		 * disposed. Registration after disposal starts throws. Harness and session
+		 * close do not trigger this cleanup.
+		 */
+		onDispose?(dispose: SandboxContextDisposer): void;
+	}): Promise<SessionEnv>;
 	/** Replaces the framework default tool list for this sandbox. */
 	tools?: SessionToolFactory;
 }

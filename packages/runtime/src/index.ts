@@ -129,6 +129,7 @@ export type {
 	PromptResponse,
 	PromptResultResponse,
 	PromptUsage,
+	SandboxContextDisposer,
 	SandboxFactory,
 	SessionEnv,
 	SessionToolFactory,

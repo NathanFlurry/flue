@@ -3,11 +3,11 @@ import {
 	fauxAssistantMessage,
 	registerFauxProvider,
 } from '@earendil-works/pi-ai/compat';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineAgent } from '../src/index.ts';
 import type { FlueContextConfig } from '../src/internal.ts';
 import { createFlueContext, resolveModel } from '../src/internal.ts';
-import type { FlueEvent, SessionEnv } from '../src/types.ts';
+import type { FlueEvent, SandboxContextDisposer, SessionEnv } from '../src/types.ts';
 
 const providers: FauxProviderRegistration[] = [];
 
@@ -296,6 +296,139 @@ describe('FlueContext', () => {
 			name: 'default',
 		});
 	});
+
+	it('awaits sandbox cleanup when a context is permanently disposed after harness close', async () => {
+		let release: (() => void) | undefined;
+		const cleanup = vi.fn(
+			() =>
+				new Promise<void>((resolve) => {
+					release = resolve;
+				}),
+		);
+		const ctx = createContext();
+		const harness = await ctx.initializeRootHarness(
+			defineAgent(() => ({
+				model: 'anthropic/claude-haiku-4-5',
+				sandbox: {
+					async createSessionEnv({ onDispose }) {
+						onDispose?.(cleanup);
+						return createEnv();
+					},
+				},
+			})),
+		);
+
+		await harness.close();
+		expect(cleanup).not.toHaveBeenCalled();
+		const disposing = ctx.dispose();
+		await Promise.resolve();
+		expect(cleanup).toHaveBeenCalledOnce();
+		let settled = false;
+		void disposing.then(() => {
+			settled = true;
+		});
+		expect(settled).toBe(false);
+		release?.();
+		await disposing;
+		expect(settled).toBe(true);
+	});
+
+	it('runs one cleanup when a context initializes the same sandbox repeatedly', async () => {
+		const cleanup = vi.fn(async () => {});
+		const ctx = createContext();
+		const agent = defineAgent(() => ({
+			model: 'anthropic/claude-haiku-4-5',
+			sandbox: {
+				async createSessionEnv({ onDispose }) {
+					onDispose?.(cleanup);
+					return createEnv();
+				},
+			},
+		}));
+
+		await (await ctx.initializeRootHarness(agent)).close();
+		await (await ctx.initializeRootHarness(agent)).close();
+		await Promise.all([ctx.dispose(), ctx.dispose()]);
+		expect(cleanup).toHaveBeenCalledOnce();
+	});
+
+	it('disposes only matching sandbox resources when one context is released', async () => {
+		const disposed: string[] = [];
+		const sandbox = {
+			async createSessionEnv({
+				id,
+				onDispose,
+			}: {
+				id: string;
+				onDispose?(dispose: SandboxContextDisposer): void;
+			}) {
+				onDispose?.(() => {
+					disposed.push(id);
+				});
+				return createEnv();
+			},
+		};
+		const agent = defineAgent(() => ({
+			model: 'anthropic/claude-haiku-4-5',
+			sandbox,
+		}));
+		const first = createContext({ id: 'first' });
+		const second = createContext({ id: 'second' });
+
+		await (await first.initializeRootHarness(agent)).close();
+		await (await second.initializeRootHarness(agent)).close();
+		await first.dispose();
+		expect(disposed).toEqual(['first']);
+		await second.dispose();
+		expect(disposed).toEqual(['first', 'second']);
+	});
+
+	it('propagates cleanup failure when context disposal awaits every registered cleanup', async () => {
+		const failure = new Error('sandbox cleanup failed');
+		const successfulCleanup = vi.fn(async () => {});
+		const ctx = createContext();
+		await (
+			await ctx.initializeRootHarness(
+				defineAgent(() => ({
+					model: 'anthropic/claude-haiku-4-5',
+					sandbox: {
+						async createSessionEnv({ onDispose }) {
+							onDispose?.(() => Promise.reject(failure));
+							onDispose?.(successfulCleanup);
+							return createEnv();
+						},
+					},
+				})),
+			)
+		).close();
+
+		await expect(ctx.dispose()).rejects.toBe(failure);
+		expect(successfulCleanup).toHaveBeenCalledOnce();
+	});
+
+	it('rejects sandbox cleanup registration when context disposal has started', async () => {
+		let onDispose: ((dispose: SandboxContextDisposer) => void) | undefined;
+		const ctx = createContext();
+		await (
+			await ctx.initializeRootHarness(
+				defineAgent(() => ({
+					model: 'anthropic/claude-haiku-4-5',
+					sandbox: {
+						async createSessionEnv(options) {
+							onDispose = options.onDispose;
+							return createEnv();
+						},
+					},
+				})),
+			)
+		).close();
+
+		await ctx.dispose();
+		expect(onDispose).toBeTypeOf('function');
+		expect(() => onDispose!(() => {})).toThrow(
+			'Cannot register sandbox cleanup after context disposal has started.',
+		);
+	});
 });
 
 describe('session context discovery', () => {
@@ -443,7 +576,10 @@ describe('session context discovery', () => {
 		const provider = createProvider();
 		provider.setResponses([fauxAssistantMessage('Reviewed.')]);
 		const events: FlueEvent[] = [];
-		const factoryOptions: { id: string }[] = [];
+		const factoryOptions: {
+			id: string;
+			onDispose?: (dispose: SandboxContextDisposer) => void;
+		}[] = [];
 		const ctx = createContext({
 			agentConfig: {
 				resolveModel: () => provider.getModel(),
@@ -479,7 +615,9 @@ describe('session context discovery', () => {
 				event.type === 'turn_request',
 		);
 		const systemPrompt = request?.request.input.systemPrompt ?? '';
-		expect(factoryOptions).toEqual([{ id: 'context-instance' }]);
+		expect(factoryOptions).toEqual([
+			expect.objectContaining({ id: 'context-instance', onDispose: expect.any(Function) }),
+		]);
 		expect(systemPrompt).toContain('Sandbox workspace guidance.');
 		expect(systemPrompt).toContain('Working directory: /sandbox/workspace');
 		expect(systemPrompt).not.toContain('Sandbox root guidance.');

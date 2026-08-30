@@ -9,7 +9,7 @@ If you are a coding agent building a sandbox adapter for a user, follow this doc
 
 ## High-level shape
 
-A sandbox adapter is one TypeScript file. It exports a factory function that takes an already-initialized provider sandbox plus options and returns a `SandboxFactory`. Flue calls `factory.createSessionEnv({ id })` once per initialized harness and uses the returned `SessionEnv` for all shell and file operations.
+A sandbox adapter is one TypeScript file. It exports a factory function that takes an already-initialized provider sandbox plus options and returns a `SandboxFactory`. Flue calls `factory.createSessionEnv({ id, onDispose })` once per initialized harness and uses the returned `SessionEnv` for all shell and file operations.
 
 ```ts
 // <source-dir>/sandboxes/<provider>.ts
@@ -33,7 +33,7 @@ export function provider(sandbox: ProviderSandbox): SandboxFactory {
 }
 ```
 
-Sandbox adapters are pure adapters. They map a provider sandbox to a `SessionEnv` rooted at the provider-owned base cwd and stop there. They must not apply an agent definition's `cwd`: Flue resolves that value once against the adapter's base cwd while initializing a root harness. A factory may be called again for later requests or workflow runs, and closing a harness does not destroy provider infrastructure. The application owns provider resource creation, reuse, and deletion.
+Sandbox adapters are pure adapters. They map a provider sandbox to a `SessionEnv` rooted at the provider-owned base cwd and stop there. They must not apply an agent definition's `cwd`: Flue resolves that value once against the adapter's base cwd while initializing a root harness. A factory may be called again for later requests or workflow runs, and closing a harness does not destroy provider infrastructure. An adapter that creates context-owned provider resources may register cleanup through `onDispose`; Flue awaits it only when the owning context is permanently released.
 
 ## Imports
 
@@ -42,6 +42,7 @@ Import these from `@flue/runtime`:
 - `createSandboxSessionEnv(api, cwd)` wraps your `SandboxApi` into a `SessionEnv` that Flue can drive. Pass the provider-owned base cwd, not an agent definition's cwd.
 - `SandboxApi` is the interface you implement.
 - `SandboxFactory` is what your factory returns.
+- `SandboxContextDisposer` is the callback type accepted by `onDispose`.
 - `SessionToolFactory` is the optional model-facing tool factory type for a custom sandbox.
 - `SessionEnv` is what `createSandboxSessionEnv` returns. Do not construct one yourself.
 - `FileStat` is the return type for `stat()`.
@@ -83,12 +84,19 @@ export interface SandboxApi {
 
 ```ts
 export interface SandboxFactory {
-  createSessionEnv(options: { id: string }): Promise<SessionEnv>;
+  createSessionEnv(options: {
+    id: string;
+    onDispose?(dispose: SandboxContextDisposer): void;
+  }): Promise<SessionEnv>;
   tools?: SessionToolFactory;
 }
 ```
 
-`createSessionEnv` is called once for each root harness initialization, and every session and nested task or Action scope of that harness shares the returned `SessionEnv`. The `id` option is the agent instance id for direct agent work or the workflow run id for a workflow. The same agent instance may initialize a new root harness for later submissions, so an adapter that keys provider resources on `id` must tolerate repeated calls and deliberately reuse or replace its provider resource. Flue closes in-memory harness state after the operation or run; it does not destroy provider infrastructure.
+`createSessionEnv` is called once for each root harness initialization, and every session and nested task or Action scope of that harness shares the returned `SessionEnv`. The `id` option is the agent instance id for direct agent work or the workflow run id for a workflow. The same agent instance may initialize a new root harness for later submissions, so an adapter that keys provider resources on `id` must tolerate repeated calls and deliberately reuse or replace its provider resource.
+
+`onDispose` is supplied when Flue manages a persistent context lifecycle. Register a callback when the adapter creates a resource owned by that context. Flue awaits each registered callback once when the context is permanently released. Registration after disposal has started throws. Harness and session close, temporary idleness, and reconnects do not invoke it. The callback is optional so existing adapters and direct factory callers remain compatible.
+
+Flue currently disposes terminal workflow contexts. Direct Node and Cloudflare agent contexts do not yet expose a permanent instance-release signal, so request completion does not invoke `onDispose` for those contexts.
 
 `tools` replaces the framework's default model-facing tool list for this sandbox. Omit it for the standard filesystem and shell tools.
 

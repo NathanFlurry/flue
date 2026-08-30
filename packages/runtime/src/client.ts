@@ -22,6 +22,7 @@ import type {
 	FlueEventInput,
 	FlueObservationDetail,
 	SandboxFactory,
+	SandboxContextDisposer,
 	SessionEnv,
 	SessionToolFactory,
 } from './types.ts';
@@ -64,6 +65,8 @@ export interface FlueContextInternal extends FlueEventContext {
 	setSubmissionId(submissionId: string | undefined): void;
 	setConversationWriter?(writer: ConversationRecordWriter | undefined): void;
 	setAttachmentStore?(store: AttachmentStore | undefined): void;
+	/** Permanently release context-owned resources after all active work settles. */
+	dispose(): Promise<void>;
 }
 
 export function createFlueContext(config: FlueContextConfig): FlueContextInternal {
@@ -79,6 +82,16 @@ export function createFlueContext(config: FlueContextConfig): FlueContextInterna
 		writer: ConversationRecordWriter;
 		attachments: AttachmentStore;
 	}> | undefined;
+	const sandboxDisposers = new Set<SandboxContextDisposer>();
+	let disposePromise: Promise<void> | undefined;
+	let isDisposing = false;
+
+	const registerSandboxDisposer = (dispose: SandboxContextDisposer): void => {
+		if (isDisposing) {
+			throw new Error('[flue] Cannot register sandbox cleanup after context disposal has started.');
+		}
+		sandboxDisposers.add(dispose);
+	};
 
 	const createEvent = (event: FlueEventInput): FlueEvent => ({
 		...event,
@@ -143,13 +156,41 @@ export function createFlueContext(config: FlueContextConfig): FlueContextInterna
 		},
 
 		async initializeRootHarness(agent: AgentDefinition): Promise<Harness> {
+			if (isDisposing) {
+				throw new Error('[flue] Cannot initialize a root harness after context disposal has started.');
+			}
 			if (!conversationWriter || !attachmentStore) {
 				localConversationRuntime ??= createLocalConversationRuntime(config);
 				const local = await localConversationRuntime;
 				conversationWriter ??= local.writer;
 				attachmentStore ??= local.attachments;
 			}
-			return initializeRootHarness(agent, { ...config, conversationWriter, attachmentStore }, emitEvent);
+			return initializeRootHarness(
+				agent,
+				{ ...config, conversationWriter, attachmentStore },
+				emitEvent,
+				registerSandboxDisposer,
+			);
+		},
+
+		dispose(): Promise<void> {
+			if (!disposePromise) {
+				isDisposing = true;
+				const disposers = [...sandboxDisposers].reverse();
+				sandboxDisposers.clear();
+				disposePromise = Promise.allSettled(
+					disposers.map((dispose) => Promise.resolve().then(dispose)),
+				).then((results) => {
+					const errors = results
+						.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+						.map((result) => result.reason);
+					if (errors.length === 1) throw errors[0];
+					if (errors.length > 1) {
+						throw new AggregateError(errors, '[flue] Sandbox context disposal failed.');
+					}
+				});
+			}
+			return disposePromise;
 		},
 
 		log: {
@@ -243,6 +284,7 @@ export async function initializeRootHarness(
 	agent: AgentDefinition,
 	config: FlueContextConfig,
 	emitEvent: (event: FlueEventInput, observation?: FlueObservationDetail) => void,
+	onSandboxDispose?: (dispose: SandboxContextDisposer) => void,
 ): Promise<Harness> {
 	const resolvedOptions = await agent.initialize({ id: config.id, env: config.env });
 	const definition = assertResolvedAgentProfile(
@@ -262,6 +304,7 @@ export async function initializeRootHarness(
 		config.id,
 		resolvedOptions.sandbox,
 		config,
+		onSandboxDispose,
 	);
 	const env = resolvedOptions.cwd
 		? createCwdSessionEnv(baseEnv, baseEnv.resolvePath(resolvedOptions.cwd))
@@ -341,12 +384,16 @@ async function resolveSessionEnv(
 	id: string,
 	sandbox: AgentRuntimeConfig['sandbox'],
 	config: FlueContextConfig,
+	onSandboxDispose: ((dispose: SandboxContextDisposer) => void) | undefined,
 ): Promise<{ env: SessionEnv; toolFactory?: SessionToolFactory }> {
 	if (sandbox === undefined) {
 		return { env: await config.createDefaultEnv() };
 	}
 	if (isSandboxFactory(sandbox)) {
-		const env = await sandbox.createSessionEnv({ id });
+		const env = await sandbox.createSessionEnv({
+			id,
+			...(onSandboxDispose ? { onDispose: onSandboxDispose } : {}),
+		});
 		return { env, toolFactory: sandbox.tools };
 	}
 	throw new Error('[flue] Invalid sandbox option returned from defineAgent().');
